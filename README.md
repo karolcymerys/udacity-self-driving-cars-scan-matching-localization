@@ -1,59 +1,64 @@
 # Instructions to Execute the Project
 
-1. Navigate to the **c3-project** directory containing the project starter files.
+## Requirements
+Ubuntu 20.04 with pre-installed tools:  
+* CARLA simulator 0.9.9.4  
+* NICE DCV Server  
+* C++  
+* Git  
+* OpenCV  
+* CMake and Make
+* VSCode
+* Eigen Library for C++
+* Point Cloud Library
+* Python 3 and Pip
+* ROS
+
+## Step-by-step guide
+
+1. Clone the project repository to your local machine using the following command:
     ```bash
-    cd Lesson_7_Project_Scan_Matching_Localization/c3-project
+    git clone https://github.com/karolcymerys/udacity-self-driving-cars-scan-matching-localization.git
+   ```
+
+2. Navigate to the root directory of cloned repository:  
+    ```bash
+    cd udacity-self-driving-cars-scan-matching-localization
     ```
 
-
-2. Review the starter files. You must find the following files in your current working directory.
-    ```bash
-    .
-    ├── CMakeLists.txt
-    ├── README.md
-    ├── c3-main.cpp
-    ├── helper.cpp
-    ├── helper.h
-    ├── make-libcarla-install.sh
-    ├── map.pcd
-    ├── map_loop.pcd
-    ├── rpclib
-    └── run_carla.sh
-    ```
-
-
-3. Ensure that the **libcarla-install/** folder is present in your current working directory. This folder contains the static binaries built for the target VM workspace environment. You will need to regenerate it using the following commands in order:
+3. Install **LibCarla**:  
     ```bash
     chmod +x make-libcarla-install.sh
     ./make-libcarla-install.sh
     ```
 
-
-
-4. Update the ** c3-main.cpp** file per the `TODO` markers and the classroom instructions. 
-
-
-5. Compile the project using the following commands. 
+4. Compile the project using the following commands:
 
     ```bash
     cmake .
     make
     ```
-    These steps will generate the **clooud_loc** executable. 
 
-
-6. Open a new Terminal tab and execute the following command to start the simulator.
+5. Open a new Terminal tab, go to `udacity-self-driving-cars-scan-matching-localization` and execute the following command to start the simulator:  
 
     ```bash
+   cd udacity-self-driving-cars-scan-matching-localization
     ./run_carla.sh
     ```  
 
-
-7. Open another Terminal tab and execute the following to run the project.
+6. In first terminal tab, execute the following to run the project:
     ```bash
     ./cloud_loc 
     ```
+
 If you encounter core dump on start up, just rerun and try again. Crash doesn't happen more than a couple of times. 
+
+## Additional Notes
+* This project is solution for project #3 of Udacity Self Driving Car Nanodegree Program.
+* Starter code can be found at [nd0013_cd2693_Exercise_Starter_Code](https://github.com/udacity/nd0013_cd2693_Exercise_Starter_Code/tree/main/Lesson_7_Project_Scan_Matching_Localization/c3-project)
+* As part of this project following files were modified:
+  * `c3-main.cpp`
+  * `helper.h`
 
 # Result
 
