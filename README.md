@@ -2,7 +2,7 @@
 
 1. Navigate to the **c3-project** directory containing the project starter files.
     ```bash
-    cd nd0013_cd2693_Exercise_Starter_Code/Lesson_7_Project_Scan_Matching_Localization/c3-project
+    cd Lesson_7_Project_Scan_Matching_Localization/c3-project
     ```
 
 
@@ -55,8 +55,8 @@
     ```
 If you encounter core dump on start up, just rerun and try again. Crash doesn't happen more than a couple of times. 
 
+# Result
 
+Here is a solution of the running project.
 
-Here is a glimpse of the running project.
-
-![a glimpse of the running project](../../assets/L7_Project.png)
+![a glimpse of the running project](./assets/solution.png)

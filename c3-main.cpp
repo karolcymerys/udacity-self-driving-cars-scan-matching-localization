@@ -99,6 +99,17 @@ void drawCar(Pose pose, int num, Color color, double alpha, pcl::visualization::
 	renderBox(viewer, box, num, color, alpha);
 }
 
+PointCloudT::Ptr fromLidarToVehicleCoordinateSystem(PointCloudT::Ptr source){
+    PointCloudT::Ptr target(new PointCloudT);
+    Eigen::Matrix4d coordinateSystemConversionTransform = Eigen::Matrix4d::Zero();
+    coordinateSystemConversionTransform(0, 1) = -1; // x = -y
+    coordinateSystemConversionTransform(1, 0) = 1;  // y = x
+    coordinateSystemConversionTransform(2, 2) = -1; // z = -z
+    coordinateSystemConversionTransform(3, 3) = 1;
+    pcl::transformPointCloud(*source, *target, coordinateSystemConversionTransform);
+    return target;
+}
+
 vector<int> nearestNeighborAssociation(pcl::KdTreeFLANN<PointT>& kdtree,
 									   PointCloudT::Ptr transformSource,
 									   double maxDistance) {
@@ -142,7 +153,8 @@ vector<Pair> pairPointsFromAssociations(vector<int> associations,
 Eigen::Matrix4d iterativeClosestPoint(PointCloudT::Ptr target,
 									  PointCloudT::Ptr source,
 									  Pose startingPose,
-									  int maxIterations) {
+									  int maxIterations,
+									  double maxDistance) {
 	Eigen::Matrix4d T = transform3D(
 		startingPose.rotation.yaw,
 		startingPose.rotation.pitch,
@@ -158,7 +170,7 @@ Eigen::Matrix4d iterativeClosestPoint(PointCloudT::Ptr target,
 
 	for (int i=0; i < maxIterations; i++) {
 		pcl::transformPointCloud(*source, *transformSource, T);
-		vector<int> associations = nearestNeighborAssociation(kdtree, transformSource, 2);
+		vector<int> associations = nearestNeighborAssociation(kdtree, transformSource, maxDistance);
 		vector<Pair> pairs = pairPointsFromAssociations(associations, target, transformSource);
 		if (pairs.size() < 3) {
 			// too few pairs, finishing early
@@ -259,6 +271,7 @@ int main(){
 	typename pcl::PointCloud<PointT>::Ptr cloudFiltered (new pcl::PointCloud<PointT>);
 	typename pcl::PointCloud<PointT>::Ptr scanCloud (new pcl::PointCloud<PointT>);
 	typename pcl::PointCloud<PointT>::Ptr alignedCloud (new pcl::PointCloud<PointT>);
+	bool isBeginningOfLocalization = true;
 
 	lidar->Listen([&new_scan, &lastScanTime, &scanCloud](auto data){
 
@@ -276,7 +289,7 @@ int main(){
 			}
 		}
 	});
-	
+
 	Pose poseRef(Point(vehicle->GetTransform().location.x, vehicle->GetTransform().location.y, vehicle->GetTransform().location.z), Rotate(vehicle->GetTransform().rotation.yaw * pi/180, vehicle->GetTransform().rotation.pitch * pi/180, vehicle->GetTransform().rotation.roll * pi/180));
 	double maxError = 0;
 
@@ -290,7 +303,7 @@ int main(){
 			viewer->setCameraPosition(pose.position.x, pose.position.y, 60, pose.position.x+1, pose.position.y+1, 0, 0, 0, 1);
 			refresh_view = false;
 		}
-		
+
 		viewer->removeShape("box0");
 		viewer->removeShape("boxFill0");
 		Pose truePose = Pose(Point(vehicle->GetTransform().location.x, vehicle->GetTransform().location.y, vehicle->GetTransform().location.z), Rotate(vehicle->GetTransform().rotation.yaw * pi/180, vehicle->GetTransform().rotation.pitch * pi/180, vehicle->GetTransform().rotation.roll * pi/180)) - poseRef;
@@ -311,18 +324,28 @@ int main(){
 		}
 
   		viewer->spinOnce ();
-		
+
 		if(!new_scan){
-			
+
 			new_scan = true;
+			// Set true pose only once
+			if (isBeginningOfLocalization) {
+				pose.position = truePose.position;
+				pose.rotation = truePose.rotation;
+				isBeginningOfLocalization = false;
+			}
+
 			// Filter scan using voxel filter
             pcl::VoxelGrid<PointT> voxelGrid;
 			voxelGrid.setInputCloud(scanCloud);
 			voxelGrid.setLeafSize(0.5f, 0.5f, 0.5f);
 			voxelGrid.filter(*cloudFiltered);
 
+		    // Transform scan from lidar coordinate system to vehicle coordinate system
+            cloudFiltered = fromLidarToVehicleCoordinateSystem(cloudFiltered);
+
 			// Find pose transform by using ICP or NDT matching
-			Eigen::Matrix4d transform = iterativeClosestPoint(mapCloud, cloudFiltered, pose, 30);
+			Eigen::Matrix4d transform = iterativeClosestPoint(mapCloud, cloudFiltered, pose, 40, 1.8);
 			pose = getPose(transform);
 
 			// Transform scan so it aligns with ego's actual pose and render that scan
