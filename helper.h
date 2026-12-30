@@ -95,6 +95,16 @@ struct BoxQ
     float cube_height;
 };
 
+struct Pair
+{
+	Point p1;
+	Point p2;
+
+	Pair(Point setP1, Point setP2)
+		: p1(setP1), p2(setP2)
+	{}
+};
+
 Eigen::Matrix4d transform2D(double theta, double xt, double yt);
 Eigen::Matrix4d transform3D(double yaw, double pitch, double roll, double xt, double yt, double zt);
 Pose getPose(Eigen::Matrix4d matrix);

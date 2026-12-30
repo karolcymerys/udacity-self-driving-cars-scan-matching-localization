@@ -45,17 +45,17 @@ void keyboardEventOccurred(const pcl::visualization::KeyboardEvent &event, void*
 {
 
   	//boost::shared_ptr<pcl::visualization::PCLVisualizer> viewer = *static_cast<boost::shared_ptr<pcl::visualization::PCLVisualizer> *>(viewer_void);
-	if (event.getKeySym() == "Right" && event.keyDown()){
+	if ((event.getKeySym() == "Right" || event.getKeySym() == "KP_Right") && event.keyDown()){
 		cs.push_back(ControlState(0, -0.02, 0));
   	}
-	else if (event.getKeySym() == "Left" && event.keyDown()){
-		cs.push_back(ControlState(0, 0.02, 0)); 
+	else if ((event.getKeySym() == "Left" || event.getKeySym() == "KP_Left") && event.keyDown()){
+		cs.push_back(ControlState(0, 0.02, 0));
   	}
-  	if (event.getKeySym() == "Up" && event.keyDown()){
+  	if ((event.getKeySym() == "Up" || event.getKeySym() == "KP_Up") && event.keyDown()){
 		cs.push_back(ControlState(0.1, 0, 0));
   	}
-	else if (event.getKeySym() == "Down" && event.keyDown()){
-		cs.push_back(ControlState(-0.1, 0, 0)); 
+	else if ((event.getKeySym() == "Down" || event.getKeySym() == "KP_Down") && event.keyDown()){
+		cs.push_back(ControlState(-0.1, 0, 0));
   	}
 	if(event.getKeySym() == "a" && event.keyDown()){
 		refresh_view = true;
@@ -99,6 +99,120 @@ void drawCar(Pose pose, int num, Color color, double alpha, pcl::visualization::
 	renderBox(viewer, box, num, color, alpha);
 }
 
+vector<int> nearestNeighborAssociation(pcl::KdTreeFLANN<PointT>& kdtree,
+									   PointCloudT::Ptr transformSource,
+									   double maxDistance) {
+	vector<int> associations;
+
+    for (PointT point : transformSource->points) {
+        vector<int> pointIdxRadiusSearch;
+        vector<float> pointRadiusSquaredDistance;
+
+        if (kdtree.radiusSearch(point, maxDistance, pointIdxRadiusSearch, pointRadiusSquaredDistance, 1) > 0) {
+            associations.push_back(pointIdxRadiusSearch[0]);
+        } else {
+			associations.push_back(-1);
+        }
+    }
+
+    return associations;
+}
+
+vector<Pair> pairPointsFromAssociations(vector<int> associations,
+										PointCloudT::Ptr target,
+										PointCloudT::Ptr source) {
+    vector<Pair> pairs;
+
+    int index = 0;
+    for (PointT point : source->points) {
+        int association_index = associations[index];
+        if (association_index >= 0) {
+			PointT association = (*target)[association_index];
+
+			Point p(point.x, point.y, point.z);
+			Point q(association.x, association.y, association.z);
+            pairs.push_back(Pair(p, q));
+        }
+        index++;
+    }
+
+    return pairs;
+}
+
+Eigen::Matrix4d iterativeClosestPoint(PointCloudT::Ptr target,
+									  PointCloudT::Ptr source,
+									  Pose startingPose,
+									  int maxIterations) {
+	Eigen::Matrix4d T = transform3D(
+		startingPose.rotation.yaw,
+		startingPose.rotation.pitch,
+		startingPose.rotation.roll,
+		startingPose.position.x,
+		startingPose.position.y,
+		startingPose.position.z
+	);
+    PointCloudT::Ptr transformSource(new PointCloudT);
+
+	pcl::KdTreeFLANN<PointT> kdtree;
+    kdtree.setInputCloud(target);
+
+	for (int i=0; i < maxIterations; i++) {
+		pcl::transformPointCloud(*source, *transformSource, T);
+		vector<int> associations = nearestNeighborAssociation(kdtree, transformSource, 2);
+		vector<Pair> pairs = pairPointsFromAssociations(associations, target, transformSource);
+		if (pairs.size() < 3) {
+			// too few pairs, finishing early
+			break;
+		}
+
+		// calculate centroids
+		Eigen::Vector3d P = Eigen::Vector3d::Zero();
+		Eigen::Vector3d Q = Eigen::Vector3d::Zero();
+		for (Pair pair : pairs) {
+			P += Eigen::Vector3d(pair.p1.x, pair.p1.y, pair.p1.z);
+			Q += Eigen::Vector3d(pair.p2.x, pair.p2.y, pair.p2.z);
+		}
+		P = P / pairs.size();
+		Q = Q / pairs.size();
+
+		// center points
+		Eigen::MatrixXd X(3, pairs.size());
+		Eigen::MatrixXd Y(3, pairs.size());
+
+		int index = 0;
+		for(Pair pair : pairs){
+			X.col(index) = Eigen::Vector3d(pair.p1.x, pair.p1.y, pair.p1.z) - P;
+			Y.col(index) = Eigen::Vector3d(pair.p2.x, pair.p2.y, pair.p2.z) - Q;
+
+			index++;
+		}
+
+		// Use Singular Value Decomposition to find best R and t
+		Eigen::Matrix3d S = X * Y.transpose();
+		Eigen::JacobiSVD<Eigen::MatrixXd> svd(S, Eigen::ComputeFullV | Eigen::ComputeFullU);
+		Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
+		D(svd.matrixV().cols() - 1, svd.matrixV().cols() - 1) = (svd.matrixV() * svd.matrixU().transpose()).determinant();
+
+		Eigen::Matrix3d R = svd.matrixV() * D * svd.matrixU().transpose();
+		Eigen::Vector3d t = Q - R * P;
+
+		// Build dT
+		Eigen::Matrix4d dT = Eigen::Matrix4d::Identity();
+		dT.block<3, 3>(0, 0) = R; // Populate R
+		dT.block<3, 1>(0, 3) = t; // Populate t
+
+		// Calculate new T
+		T = dT * T;
+
+		// Finish early when algorithm converged
+		if (t.norm() < 1e-3 && Eigen::AngleAxisd(R).angle() < 1e-3) {
+			break;
+		}
+	}
+
+	return T;
+}
+
 int main(){
 
 	auto client = cc::Client("localhost", 2000);
@@ -140,10 +254,11 @@ int main(){
 	PointCloudT::Ptr mapCloud(new PointCloudT);
   	pcl::io::loadPCDFile("map.pcd", *mapCloud);
   	cout << "Loaded " << mapCloud->points.size() << " data points from map.pcd" << endl;
-	renderPointCloud(viewer, mapCloud, "map", Color(0,0,1)); 
+	renderPointCloud(viewer, mapCloud, "map", Color(0,0,1));
 
 	typename pcl::PointCloud<PointT>::Ptr cloudFiltered (new pcl::PointCloud<PointT>);
 	typename pcl::PointCloud<PointT>::Ptr scanCloud (new pcl::PointCloud<PointT>);
+	typename pcl::PointCloud<PointT>::Ptr alignedCloud (new pcl::PointCloud<PointT>);
 
 	lidar->Listen([&new_scan, &lastScanTime, &scanCloud](auto data){
 
@@ -200,16 +315,22 @@ int main(){
 		if(!new_scan){
 			
 			new_scan = true;
-			// TODO: (Filter scan using voxel filter)
+			// Filter scan using voxel filter
+            pcl::VoxelGrid<PointT> voxelGrid;
+			voxelGrid.setInputCloud(scanCloud);
+			voxelGrid.setLeafSize(0.5f, 0.5f, 0.5f);
+			voxelGrid.filter(*cloudFiltered);
 
-			// TODO: Find pose transform by using ICP or NDT matching
-			//pose = ....
+			// Find pose transform by using ICP or NDT matching
+			Eigen::Matrix4d transform = iterativeClosestPoint(mapCloud, cloudFiltered, pose, 30);
+			pose = getPose(transform);
 
-			// TODO: Transform scan so it aligns with ego's actual pose and render that scan
+			// Transform scan so it aligns with ego's actual pose and render that scan
+			pcl::transformPointCloud(*cloudFiltered, *alignedCloud, transform);
 
 			viewer->removePointCloud("scan");
-			// TODO: Change `scanCloud` below to your transformed scan
-			renderPointCloud(viewer, scanCloud, "scan", Color(1,0,0) );
+			// Change `scanCloud` below to your transformed scan
+			renderPointCloud(viewer, alignedCloud, "scan", Color(1,0,0) );
 
 			viewer->removeAllShapes();
 			drawCar(pose, 1,  Color(0,1,0), 0.35, viewer);
